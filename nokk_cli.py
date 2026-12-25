@@ -20,11 +20,13 @@ import getpass
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -432,6 +434,186 @@ def mask_key(key):
     return f"{key[:6]}…{key[-4:]}"
 
 
+def notes_path(config_path):
+    return Path(config_path).expanduser().with_name("notes.json")
+
+
+def load_notes(config_path):
+    path = notes_path(config_path)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
+    items = saved.get("notes") if isinstance(saved, dict) else saved
+    if not isinstance(items, list):
+        return []
+    notes = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        note_id = item.get("id")
+        if not isinstance(note_id, int) or isinstance(note_id, bool):
+            note_id = len(notes) + 1
+        created_at = item.get("created_at")
+        if not isinstance(created_at, (int, float)) or isinstance(created_at, bool):
+            created_at = time.time()
+        notes.append({
+            "id": note_id,
+            "text": text.strip(),
+            "created_at": float(created_at),
+        })
+    return notes
+
+
+def save_notes(config_path, notes):
+    path = notes_path(config_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"version": 1, "notes": list(notes or [])}
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(temporary, 0o600)
+    except OSError:
+        pass
+    temporary.replace(path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def reminders_path(config_path):
+    return Path(config_path).expanduser().with_name("reminders.json")
+
+
+def load_reminders(config_path):
+    path = reminders_path(config_path)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
+    items = saved.get("reminders") if isinstance(saved, dict) else saved
+    if not isinstance(items, list):
+        return []
+    reminders = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        reminder_id = item.get("id")
+        if not isinstance(reminder_id, int) or isinstance(reminder_id, bool):
+            reminder_id = len(reminders) + 1
+        when = item.get("when")
+        if not isinstance(when, str):
+            when = item.get("due")
+        if not isinstance(when, str):
+            when = item.get("date")
+        if not isinstance(when, str):
+            when = item.get("datetime")
+        if not isinstance(when, str):
+            when = ""
+        created_at = item.get("created_at")
+        if not isinstance(created_at, (int, float)) or isinstance(created_at, bool):
+            created_at = time.time()
+        reminders.append({
+            "id": reminder_id,
+            "text": text.strip(),
+            "when": when.strip(),
+            "created_at": float(created_at),
+        })
+    return reminders
+
+
+def save_reminders(config_path, reminders):
+    path = reminders_path(config_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"version": 1, "reminders": list(reminders or [])}
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(temporary, 0o600)
+    except OSError:
+        pass
+    temporary.replace(path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _looks_like_datetime(value):
+    value = str(value or "").strip()
+    if not value or not any(char.isdigit() for char in value):
+        return False
+    return any(separator in value for separator in ("-", "/", ":"))
+
+
+def _strip_quotes(value):
+    value = str(value or "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1].strip()
+    return value
+
+
+def parse_reminder(argument):
+    """Divide il testo di un promemoria dalla sua data/ora."""
+    argument = (argument or "").strip()
+    if not argument:
+        return ("", "")
+    for separator in (" | ", " :: ", " ::", "::", " -- "):
+        if separator in argument:
+            left, right = argument.split(separator, 1)
+            left = _strip_quotes(left)
+            right = _strip_quotes(right)
+            if left and right:
+                return (left, right)
+    match = re.search(
+        r"\s(?:--at|--quando|@|il|quando)\s+(.+)$",
+        argument,
+        re.IGNORECASE,
+    )
+    if match:
+        text = _strip_quotes(argument[:match.start()].strip())
+        when = _strip_quotes(match.group(1).strip())
+        if text:
+            return (text, when)
+    try:
+        tokens = shlex.split(argument)
+    except ValueError:
+        tokens = argument.split()
+    if len(tokens) < 2:
+        return (argument, "")
+    for count in (2, 1):
+        if len(tokens) > count:
+            candidate = " ".join(tokens[-count:])
+            if _looks_like_datetime(candidate):
+                text = _strip_quotes(" ".join(tokens[:-count]).strip())
+                if text:
+                    return (text, _strip_quotes(candidate))
+    for count in (2, 1):
+        if len(tokens) > count:
+            candidate = " ".join(tokens[:count])
+            if _looks_like_datetime(candidate):
+                text = _strip_quotes(" ".join(tokens[count:]).strip())
+                if text:
+                    return (_strip_quotes(candidate), text)
+    return (argument, "")
+
+
+parse_reminder_args = parse_reminder
+
+
 def extract_run_commands(text):
     """Estrae i comandi dai soli blocchi ```nokk-run, non da altri esempi."""
     if not isinstance(text, str):
@@ -528,6 +710,46 @@ class NokkClient:
         if self.versioned:
             return self._request("GET", "/api/v1/health")
         return self._request("GET", "/api/config")
+
+    def models(self):
+        """Restituisce l'elenco dei modelli disponibili sul server NOKK."""
+        paths = []
+        if self.versioned:
+            paths.append("/api/v1/models")
+        else:
+            paths.append("/api/models")
+        paths.append("/v1/models")
+        last_error = None
+        for path in paths:
+            try:
+                data = self._request("GET", path)
+            except CliError as error:
+                last_error = error
+                continue
+            raw = None
+            if isinstance(data, dict):
+                for key in ("models", "data", "items", "available"):
+                    if isinstance(data.get(key), list):
+                        raw = data.get(key)
+                        break
+            if not isinstance(raw, list):
+                return []
+            result = []
+            for item in raw:
+                if isinstance(item, str):
+                    result.append(item)
+                elif isinstance(item, dict):
+                    value = (
+                        item.get("id") or item.get("name")
+                        or item.get("model") or item.get("title")
+                    )
+                    result.append(str(value) if value is not None else str(item))
+                else:
+                    result.append(str(item))
+            return result
+        if last_error is not None:
+            raise last_error
+        return []
 
     def start_chat(
         self, messages, mode=None, provider=None, model=None, stream=False,
@@ -1190,6 +1412,198 @@ class Session:
             ))
         return data
 
+    # -------------------------------------------------------- note e promemoria
+    def _notes(self):
+        return load_notes(self.config_path)
+
+    def _save_notes(self, notes):
+        save_notes(self.config_path, notes)
+
+    def add_note(self, text):
+        text = (text or "").strip()
+        if not text:
+            self._write(self.ansi.dim("Uso: /note <testo della nota>"))
+            return False
+        notes = self._notes()
+        next_id = max((note.get("id", 0) for note in notes), default=0) + 1
+        notes.append({
+            "id": next_id,
+            "text": text,
+            "created_at": time.time(),
+        })
+        self._save_notes(notes)
+        self._write(self.ansi.green(f"Nota #{next_id} salvata."))
+        return True
+
+    def list_notes(self):
+        notes = self._notes()
+        if not notes:
+            self._write(self.ansi.dim("Nessuna nota salvata."))
+            return notes
+        self._write(self.ansi.bold("Note"))
+        for note in notes:
+            self._write(f"{note['id']}. {note['text']}")
+        return notes
+
+    def search_notes(self, query):
+        query = (query or "").strip().lower()
+        if not query:
+            self._write(self.ansi.dim("Uso: /note search <testo>"))
+            return []
+        notes = self._notes()
+        matches = [note for note in notes if query in note["text"].lower()]
+        if not matches:
+            self._write(self.ansi.dim("Nessuna nota trovata."))
+            return matches
+        self._write(self.ansi.bold("Note trovate"))
+        for note in matches:
+            self._write(f"{note['id']}. {note['text']}")
+        return matches
+
+    def find_notes(self, query):
+        return self.search_notes(query)
+
+    def _reminders(self):
+        return load_reminders(self.config_path)
+
+    def _save_reminders(self, reminders):
+        save_reminders(self.config_path, reminders)
+
+    def add_reminder(self, text, when=""):
+        text = (text or "").strip()
+        when = (when or "").strip()
+        if not text:
+            self._write(self.ansi.dim(
+                "Uso: /promemoria <testo> <data/ora>"
+            ))
+            return False
+        reminders = self._reminders()
+        next_id = (
+            max((reminder.get("id", 0) for reminder in reminders), default=0) + 1
+        )
+        reminders.append({
+            "id": next_id,
+            "text": text,
+            "when": when,
+            "created_at": time.time(),
+        })
+        self._save_reminders(reminders)
+        message = f"Promemoria #{next_id} salvato"
+        if when:
+            message += f" per {when}"
+        message += "."
+        self._write(self.ansi.green(message))
+        return True
+
+    def list_reminders(self):
+        reminders = self._reminders()
+        if not reminders:
+            self._write(self.ansi.dim("Nessun promemoria salvato."))
+            return reminders
+        self._write(self.ansi.bold("Promemoria"))
+        for reminder in reminders:
+            when = f" — {reminder['when']}" if reminder.get("when") else ""
+            self._write(f"{reminder['id']}. {reminder['text']}{when}")
+        return reminders
+
+    def remove_reminder(self, token):
+        reminders = self._reminders()
+        if not reminders:
+            self._write(self.ansi.dim("Nessun promemoria salvato."))
+            return False
+        target = None
+        number = None
+        try:
+            number = int(str(token).strip())
+        except (TypeError, ValueError):
+            number = None
+        if number is not None:
+            if 1 <= number <= len(reminders):
+                target = reminders[number - 1]
+            else:
+                for reminder in reminders:
+                    if reminder.get("id") == number:
+                        target = reminder
+                        break
+        elif isinstance(token, str) and token.strip():
+            needle = token.strip().lower()
+            for reminder in reminders:
+                if needle in reminder["text"].lower():
+                    target = reminder
+                    break
+        if target is None:
+            self._write(self.ansi.dim("Promemoria non trovato."))
+            return False
+        reminders = [item for item in reminders if item is not target]
+        self._save_reminders(reminders)
+        self._write(self.ansi.green(
+            f"Promemoria #{target.get('id')} rimosso."
+        ))
+        return True
+
+    def delete_reminder(self, token):
+        return self.remove_reminder(token)
+
+    def open_nokk_os(self):
+        url = "https://mrfranz2010.github.io/nokk-os/"
+        try:
+            webbrowser.open(url)
+        except Exception as error:
+            self.error(CliError(str(error)))
+            return False
+        self._write(self.ansi.green("Apro NOKK OS nel browser."))
+        self._write(self.ansi.dim(url))
+        return True
+
+    def open_os(self):
+        return self.open_nokk_os()
+
+    def status(self):
+        """Controlla il server locale di NOKK e mostra i modelli disponibili."""
+        self._write(self.ansi.bold("Stato del server NOKK"))
+        try:
+            data = self.client.health()
+        except CliError as error:
+            self.error(error)
+            self._write(self.ansi.red("Server non raggiungibile."))
+            return False
+        self._write(
+            self.ansi.green("● Connesso")
+            + " a " + self.client.base_url
+            + self.ansi.dim(
+                " (API v1)" if self.client.versioned else " (senza chiave API)"
+            )
+        )
+        if isinstance(data, dict):
+            if "provider" in data:
+                provider = data.get("provider") or "non configurato"
+                model = data.get("model") or ""
+                self._write(self.ansi.dim(
+                    f"  provider: {provider} {model}".rstrip()
+                ))
+            if data.get("configured") is False:
+                self._write(self.ansi.yellow(
+                    "  Il provider AI non è configurato: aprilo nelle impostazioni di NOKK."
+                ))
+        models = []
+        if hasattr(self.client, "models"):
+            try:
+                models = self.client.models()
+            except Exception:
+                models = []
+        if not models and isinstance(data, dict) and isinstance(data.get("models"), list):
+            models = data.get("models")
+        if models:
+            self._write(self.ansi.bold("Modelli disponibili"))
+            for model in models:
+                self._write(f"  - {model}")
+        else:
+            self._write(self.ansi.dim("Nessun modello disponibile."))
+        return True
+
+    def stato(self):
+        return self.status()
+
     def save(self):
         save_config(Config(
             base_url=self.client.base_url,
@@ -1315,6 +1729,54 @@ class Session:
             self._write(f"cwd:      {self.cwd}")
             self._write(f"config:   {self.config_path}")
             return True
+        if name in {"/note", "/nota", "/notes"}:
+            if not argument:
+                self.list_notes()
+                return True
+            try:
+                tokens = shlex.split(argument)
+            except ValueError:
+                tokens = argument.split()
+            first = tokens[0].lower() if tokens else ""
+            rest = " ".join(tokens[1:]).strip() if len(tokens) > 1 else ""
+            if first in {"list", "ls", "elenca", "elenco"}:
+                self.list_notes()
+            elif first in {"search", "find", "cerca", "trova"}:
+                self.search_notes(rest or argument)
+            elif first in {"add", "aggiungi", "new", "nuova"}:
+                self.add_note(rest or "")
+            else:
+                self.add_note(argument)
+            return True
+        if name in {"/promemoria", "/reminder", "/reminders", "/promemori"}:
+            if not argument:
+                self.list_reminders()
+                return True
+            try:
+                tokens = shlex.split(argument)
+            except ValueError:
+                tokens = argument.split()
+            first = tokens[0].lower() if tokens else ""
+            rest = " ".join(tokens[1:]).strip() if len(tokens) > 1 else ""
+            if first in {"list", "ls", "elenca", "elenco"}:
+                self.list_reminders()
+            elif first in {"del", "delete", "remove", "rm", "togli", "elimina"}:
+                self.remove_reminder(rest or (tokens[1] if len(tokens) > 1 else None))
+            elif first in {"add", "aggiungi", "new", "nuovo", "nuova"}:
+                text, when = parse_reminder(rest)
+                if not text:
+                    text, when = parse_reminder(argument)
+                self.add_reminder(text, when)
+            else:
+                text, when = parse_reminder(argument)
+                self.add_reminder(text, when)
+            return True
+        if name in {"/apri", "/open", "/nokk-os"}:
+            self.open_nokk_os()
+            return True
+        if name in {"/stato", "/status"}:
+            self.status()
+            return True
         self._write(self.ansi.dim(
             f"Comando sconosciuto: {name}. Scrivi /help per l'elenco."
         ))
@@ -1398,6 +1860,15 @@ Comandi del terminale NOKK
   /url [indirizzo]      mostra o cambia il server NOKK
   /key                  imposta (in modo nascosto) la chiave API
   /server               stato del server
+  /stato                controlla il server locale di NOKK e i modelli
+  /note <testo>         aggiungi una nota (salvata in locale)
+  /note list            elenca le note
+  /note search <testo>  cerca nelle note
+  /promemoria <testo> <data/ora>
+                        aggiungi un promemoria (salvato in locale)
+  /promemoria           elenca i promemoria
+  /promemoria del <n>   rimuovi un promemoria
+  /apri                 apre NOKK OS nel browser
   /jobs                 attività recenti, provider, durata ed errori
   /update               controlla il repository e installa gli aggiornamenti
   /config               configurazione attuale

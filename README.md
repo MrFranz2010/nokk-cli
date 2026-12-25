@@ -105,8 +105,14 @@ valgono anche per la CLI.
   chiusi con tag XML come `</parameter>` sono accettati e i tag vengono rimossi
   prima dell'esecuzione.
 - `/new`, `/cd`, `/run`, `/agent`, `/mode`, `/url`, `/key`, `/server`,
-  `/status`, `/config`, `/settings`, `/export`, `/copy` e `/retry` sono
-  disponibili anche come comandi slash.
+  `/status`, `/stato`, `/note`, `/promemoria`, `/apri`, `/config`,
+  `/settings`, `/export`, `/copy` e `/retry` sono disponibili anche come
+  comandi slash.
+- `/note <testo>` aggiunge una nota locale; `/note list` le elenca e
+  `/note search <testo>` le cerca. `/promemoria <testo> <data/ora>` aggiunge
+  un promemoria locale; `/promemoria` li elenca e `/promemoria del <n>` ne
+  rimuove uno. `/apri` apre NOKK OS nel browser. `/stato` controlla il server
+  locale di NOKK e mostra i modelli disponibili.
 - `/export [file]` salva la chat corrente in Markdown, `/copy [numero|all]`
   copia l'ultima risposta, una risposta precedente o tutto il transcript,
   `/retry` ripete l'ultima domanda e `/status` riassume connessione, provider,
