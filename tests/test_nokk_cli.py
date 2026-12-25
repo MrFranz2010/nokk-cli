@@ -546,5 +546,97 @@ class LocalCommandTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 7)
 
 
+
+class LocalNotesTests(unittest.TestCase):
+    def test_notes_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cli.json"
+            nokk_cli.save_notes(path, [
+                {"id": 1, "text": "prima nota", "created_at": 1.0},
+            ])
+            loaded = nokk_cli.load_notes(path)
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0]["text"], "prima nota")
+            self.assertEqual(nokk_cli.notes_path(path).name, "notes.json")
+
+    def test_notes_search_and_list_commands(self):
+        client = FakeClient([])
+        with tempfile.TemporaryDirectory() as directory:
+            lines = []
+            session = nokk_cli.Session(
+                client, Path(directory) / "cli.json",
+                interactive=False, cwd=directory, out=lines.append, agent=False,
+            )
+            self.assertTrue(session.handle_slash("/note ciao mondo"))
+            self.assertTrue(session.handle_slash("/note list"))
+            self.assertTrue(session.handle_slash("/note search mondo"))
+            self.assertTrue(session.handle_slash("/note search nope"))
+        output = "\n".join(lines)
+        self.assertIn("Nota #1 salvata.", output)
+        self.assertIn("ciao mondo", output)
+        self.assertIn("Nessuna nota trovata.", output)
+
+    def test_reminders_add_list_remove(self):
+        client = FakeClient([])
+        with tempfile.TemporaryDirectory() as directory:
+            lines = []
+            session = nokk_cli.Session(
+                client, Path(directory) / "cli.json",
+                interactive=False, cwd=directory, out=lines.append, agent=False,
+            )
+            self.assertTrue(session.handle_slash(
+                "/promemoria Comprare latte 2026-12-31 10:00"
+            ))
+            self.assertTrue(session.handle_slash("/promemoria list"))
+            self.assertTrue(session.handle_slash("/promemoria del 1"))
+            self.assertTrue(session.handle_slash("/promemoria list"))
+        output = "\n".join(lines)
+        self.assertIn("Promemoria #1 salvato", output)
+        self.assertIn("Comprare latte", output)
+        self.assertIn("Nessun promemoria salvato.", output)
+
+    def test_parse_reminder_splits_text_and_date(self):
+        self.assertEqual(
+            nokk_cli.parse_reminder("Comprare latte 2026-12-31 10:00"),
+            ("Comprare latte", "2026-12-31 10:00"),
+        )
+        self.assertEqual(
+            nokk_cli.parse_reminder('"Chiamare Mario" "2027-01-02 09:30"'),
+            ("Chiamare Mario", "2027-01-02 09:30"),
+        )
+
+    def test_apri_opens_browser(self):
+        client = FakeClient([])
+        with tempfile.TemporaryDirectory() as directory:
+            lines = []
+            session = nokk_cli.Session(
+                client, Path(directory) / "cli.json",
+                interactive=False, cwd=directory, out=lines.append, agent=False,
+            )
+            with patch("nokk_cli.webbrowser.open") as opened:
+                self.assertTrue(session.handle_slash("/apri"))
+            opened.assert_called_once_with("https://mrfranz2010.github.io/nokk-os/")
+
+    def test_stato_reports_models(self):
+        client = FakeClient([])
+        client.base_url = "http://127.0.0.1:8000"
+        client.health = lambda: {
+            "provider": "ollama", "model": "llama3",
+        }
+        client.models = lambda: ["llama3", "mistral"]
+        with tempfile.TemporaryDirectory() as directory:
+            lines = []
+            session = nokk_cli.Session(
+                client, Path(directory) / "cli.json",
+                interactive=False, cwd=directory, out=lines.append, agent=False,
+            )
+            self.assertTrue(session.handle_slash("/stato"))
+        output = "\n".join(lines)
+        self.assertIn("Connesso", output)
+        self.assertIn("llama3", output)
+        self.assertIn("mistral", output)
+
+
+
 if __name__ == "__main__":
     unittest.main()
