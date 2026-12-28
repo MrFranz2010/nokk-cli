@@ -2,6 +2,7 @@
 import React from "react";
 import { render } from "ink";
 import { App } from "./app.js";
+import { setPlainMode } from "./ui.js";
 import {
   configPath,
   loadConfig,
@@ -11,7 +12,7 @@ import {
   type NokkConfig,
 } from "./config.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 function usage(): string {
   return [
@@ -26,6 +27,7 @@ function usage(): string {
     "  --no-agent         disabilita i comandi locali",
     "  --cwd <cartella>   directory di lavoro iniziale",
     "  --config <file>    percorso alternativo di cli.json",
+    "  --plain            modalità testo semplice (senza colori né cornici)",
     "  -h, --help         mostra questo aiuto",
     "  -v, --version      versione",
   ].join("\n");
@@ -69,6 +71,9 @@ function parse(argv: string[]): { configFile: string; config: NokkConfig; cwd?: 
         break;
       case "--cwd":
         cwd = next();
+        break;
+      case "--plain":
+        setPlainMode(true);
         break;
       case "-h":
       case "--help":

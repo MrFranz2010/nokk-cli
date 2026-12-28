@@ -115,6 +115,31 @@ export class NokkClient {
     return this.request("GET", this.versioned ? "/api/v1/health" : "/api/config");
   }
 
+  async models(): Promise<string[]> {
+    const paths = this.versioned ? ["/api/v1/models", "/v1/models"] : ["/api/models", "/v1/models"];
+    let lastError: unknown = null;
+    for (const p of paths) {
+      try {
+        const data = await this.request<Record<string, unknown>>("GET", p);
+        const raw = (data.models ?? data.data ?? data.items ?? data.available) as unknown;
+        if (!Array.isArray(raw)) return [];
+        return raw.map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object") {
+            const o = item as Record<string, unknown>;
+            const v = o.id ?? o.name ?? o.model ?? o.title;
+            return v != null ? String(v) : String(item);
+          }
+          return String(item);
+        });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
+    return [];
+  }
+
   async startChat(messages: WireMessage[], options: ChatOptions = {}): Promise<string> {
     const payload: Record<string, unknown> = { messages };
     if (options.mode) payload.mode = options.mode;

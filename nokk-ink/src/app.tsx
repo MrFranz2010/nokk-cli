@@ -26,6 +26,15 @@ import { loadSessions, newChat, saveSessions, type ChatSession, type StoredMessa
 import type { ChatState, ViewMessage } from "./types.js";
 import { viewFromMessages } from "./types.js";
 import {
+  loadNotes,
+  saveNotes,
+  loadReminders,
+  saveReminders,
+  parseReminder,
+  type Note,
+  type Reminder,
+} from "./storage.js";
+import {
   Banner,
   COLORS,
   CommandPalette,
@@ -39,14 +48,16 @@ import {
   HistoryPanel,
   Transcript,
   shortPath,
+  boxBorder,
 } from "./ui.js";
 
 const MODES: Mode[] = ["codice", "studio", "analista", null];
 const COMMAND_NAMES = [
-  "/new", "/clear", "/cd", "/pwd", "/run", "/agent", "/mode", "/model",
+  "/new", "/clear", "/quit", "/cd", "/pwd", "/run", "/agent", "/mode", "/model",
   "/profile", "/url", "/key", "/settings", "/status", "/history", "/sessions", "/resume", "/delete",
   "/rename", "/export", "/copy", "/retry", "/diff", "/git", "/jobs", "/update",
   "/cancel", "/config", "/exit", "/help",
+  "/note", "/nota", "/promemoria", "/apri", "/stato",
 ];
 const POLL_MS = 500;
 
@@ -120,6 +131,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   const [active, setActive] = useState(0);
   const activeRef = useRef(0);
   const [input, setInput] = useState("");
+  const [inputHistory, setInputHistory] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [status, setStatus] = useState("pronto");
@@ -628,7 +640,8 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         setOverlay("settings");
         return;
       case "/server":
-      case "/status": {
+      case "/status":
+      case "/stato": {
         try {
           const data = await client().health();
           setOnline(true);
@@ -647,9 +660,128 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
               `chat: ${chat.title}`,
             ].join("\n"));
           }
+          if (name === "/stato") {
+            try {
+              const models = await client().models();
+              if (models.length) appendSystem(`modelli: ${models.join(", ")}`);
+              else appendSystem("Nessun modello disponibile.");
+            } catch (error) {
+              appendSystem(`modelli: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
         } catch (error) {
           setOnline(false);
           addView({ role: "error", content: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      case "/note":
+      case "/nota":
+      case "/notes": {
+        const cfg = configFile;
+        if (!argument) {
+          const notes = loadNotes(cfg);
+          if (!notes.length) {
+            appendSystem("Nessuna nota salvata.");
+            return;
+          }
+          appendSystem(notes.map((n) => `#${n.id} ${n.text}`).join("\n"));
+          return;
+        }
+        const tokens = argument.trim().split(/\s+/);
+        const first = tokens[0].toLowerCase();
+        const rest = tokens.slice(1).join(" ").trim();
+        if (first === "list" || first === "ls" || first === "elenca" || first === "elenco") {
+          const notes = loadNotes(cfg);
+          if (!notes.length) appendSystem("Nessuna nota salvata.");
+          else appendSystem(notes.map((n) => `#${n.id} ${n.text}`).join("\n"));
+          return;
+        }
+        if (first === "search" || first === "find" || first === "cerca" || first === "trova") {
+          const query = (rest || argument).toLowerCase();
+          const found = loadNotes(cfg).filter((n) => n.text.toLowerCase().includes(query));
+          if (!found.length) appendSystem("Nessuna nota trovata.");
+          else appendSystem(found.map((n) => `#${n.id} ${n.text}`).join("\n"));
+          return;
+        }
+        let text = argument;
+        if (first === "add" || first === "aggiungi" || first === "new" || first === "nuova") {
+          text = rest || "";
+        }
+        text = text.trim();
+        if (!text) {
+          appendSystem("Uso: /note <testo della nota>");
+          return;
+        }
+        const notes = loadNotes(cfg);
+        const nextId = Math.max(0, ...notes.map((n) => n.id)) + 1;
+        notes.push({ id: nextId, text, created_at: Date.now() / 1000 });
+        saveNotes(notes, cfg);
+        appendSystem(`Nota #${nextId} salvata.`);
+        return;
+      }
+      case "/promemoria":
+      case "/reminder":
+      case "/reminders": {
+        const cfg = configFile;
+        if (!argument) {
+          const reminders = loadReminders(cfg);
+          if (!reminders.length) appendSystem("Nessun promemoria salvato.");
+          else appendSystem(reminders.map((r) => `#${r.id} ${r.text}${r.when ? ` — ${r.when}` : ""}`).join("\n"));
+          return;
+        }
+        const tokens = argument.trim().split(/\s+/);
+        const first = tokens[0].toLowerCase();
+        const rest = tokens.slice(1).join(" ").trim();
+        if (first === "list" || first === "ls" || first === "elenca" || first === "elenco") {
+          const reminders = loadReminders(cfg);
+          if (!reminders.length) appendSystem("Nessun promemoria salvato.");
+          else appendSystem(reminders.map((r) => `#${r.id} ${r.text}${r.when ? ` — ${r.when}` : ""}`).join("\n"));
+          return;
+        }
+        if (first === "del" || first === "delete" || first === "remove" || first === "rm" || first === "togli" || first === "elimina") {
+          const id = Number(rest || tokens[1]);
+          const reminders = loadReminders(cfg);
+          const index = reminders.findIndex((r) => r.id === id);
+          if (index < 0) {
+            appendSystem("Promemoria non trovato.");
+            return;
+          }
+          reminders.splice(index, 1);
+          saveReminders(reminders, cfg);
+          appendSystem(`Promemoria #${id} rimosso.`);
+          return;
+        }
+        let text = "";
+        let when = "";
+        if (first === "add" || first === "aggiungi" || first === "new" || first === "nuovo" || first === "nuova") {
+          [text, when] = parseReminder(rest);
+          if (!text) [text, when] = parseReminder(argument);
+        } else {
+          [text, when] = parseReminder(argument);
+        }
+        if (!text) {
+          appendSystem("Uso: /promemoria <testo> <data/ora>");
+          return;
+        }
+        const reminders = loadReminders(cfg);
+        const nextId = Math.max(0, ...reminders.map((r) => r.id)) + 1;
+        reminders.push({ id: nextId, text, when, created_at: Date.now() / 1000 });
+        saveReminders(reminders, cfg);
+        appendSystem(`Promemoria #${nextId} salvato${when ? ` (${when})` : ""}.`);
+        return;
+      }
+      case "/apri":
+      case "/open":
+      case "/nokk-os": {
+        const url = "https://mrfranz2010.github.io/nokk-os/";
+        appendSystem(`Apro NOKK OS: ${url}`);
+        try {
+          const { exec } = await import("node:child_process");
+          const cmd = process.platform === "darwin" ? `open ${url}` : process.platform === "win32" ? `start ${url}` : `xdg-open ${url}`;
+          exec(cmd);
+        } catch {
+          // ignore
         }
         return;
       }
@@ -750,6 +882,8 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         return;
       }
       case "/exit":
+      case "/quit":
+      case "/q":
         exit();
         return;
       default:
@@ -760,6 +894,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   const submit = useCallback(async () => {
     const text = input.trim();
     if (!text || busyRef.current) return;
+    setInputHistory((previous) => [...previous, text].slice(-100));
     setInput("");
     if (text.startsWith("!")) {
       await runShell(text.slice(1));
@@ -844,7 +979,13 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   ) : null;
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1}>
+      <Box justifyContent="space-between" marginBottom={1}>
+        <Text color={COLORS.accent} bold>{"◆ NOKK"}</Text>
+        <Text color={online ? COLORS.green : online === false ? COLORS.red : COLORS.dim}>
+          {online ? "● online" : online === false ? "● offline" : "● connessione…"}
+        </Text>
+      </Box>
       <Header config={config} connected={online} />
       <Box flexDirection="column" paddingX={1}>
         {config.showBanner && activeChat.messages.length === 0 ? <Banner /> : null}
@@ -902,6 +1043,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         onChange={setInput}
         onSubmit={() => { void submit(); }}
         disabled={busy || overlay !== null || dialog !== null}
+        history={inputHistory}
       />
     </Box>
   );

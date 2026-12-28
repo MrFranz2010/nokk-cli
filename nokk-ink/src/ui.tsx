@@ -5,7 +5,23 @@ import Spinner from "ink-spinner";
 import type { NokkConfig } from "./config.js";
 import type { ViewMessage } from "./types.js";
 
-export const COLORS = {
+let plainMode =
+  !process.stdout.isTTY ||
+  !!process.env.NO_COLOR ||
+  process.env.TERM === "dumb" ||
+  process.env.NOKK_PLAIN === "1";
+
+export function isPlain(): boolean {
+  return plainMode;
+}
+export function setPlainMode(value: boolean): void {
+  plainMode = value;
+}
+export function boxBorder(): "round" | undefined {
+  return plainMode ? undefined : "round";
+}
+
+const BASE_COLORS = {
   accent: "#d97757",
   accentSoft: "#f0b39d",
   green: "#7ee787",
@@ -18,6 +34,13 @@ export const COLORS = {
   border: "#30363d",
   panel: "#161b22",
 };
+
+export const COLORS = new Proxy(BASE_COLORS as Record<string, string>, {
+  get(target, prop: string | symbol) {
+    if (plainMode) return undefined;
+    return (target as any)[prop];
+  },
+}) as typeof BASE_COLORS;
 
 function inline(text: string): ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -40,7 +63,7 @@ export function RichText({ text }: { text: string }): React.ReactElement {
         if (block.startsWith("```")) {
           const body = block.replace(/^```[^\n]*\n?/, "").replace(/```$/, "").replace(/\n$/, "");
           return (
-            <Box key={index} flexDirection="column" marginY={1} paddingX={1} borderStyle="round" borderColor={COLORS.border}>
+            <Box key={index} flexDirection="column" marginY={1} paddingX={1} borderStyle={boxBorder()} borderColor={COLORS.border}>
               {body.split("\n").map((line, lineIndex) => (
                 <Text key={lineIndex} color={COLORS.text}>{line || " "}</Text>
               ))}
@@ -108,7 +131,7 @@ export function Header({
 }): React.ReactElement {
   return (
     <Box
-      borderStyle="round"
+      borderStyle={boxBorder()}
       borderColor={COLORS.border}
       paddingX={1}
       marginBottom={1}
@@ -173,14 +196,45 @@ export function Composer({
   onChange,
   onSubmit,
   disabled,
+  history = [],
 }: {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   disabled: boolean;
+  history?: string[];
 }): React.ReactElement {
+  const [index, setIndex] = React.useState(-1);
+  const [saved, setSaved] = React.useState("");
+
+  React.useEffect(() => {
+    setIndex(-1);
+  }, [history.length]);
+
+  useInput((_, key) => {
+    if (disabled) return;
+    if (key.upArrow) {
+      if (!history.length) return;
+      if (index === -1) setSaved(value);
+      const next = index === -1 ? history.length - 1 : Math.max(0, index - 1);
+      setIndex(next);
+      onChange(history[next]);
+    }
+    if (key.downArrow) {
+      if (index === -1) return;
+      const next = index + 1;
+      if (next >= history.length) {
+        setIndex(-1);
+        onChange(saved);
+      } else {
+        setIndex(next);
+        onChange(history[next]);
+      }
+    }
+  });
+
   return (
-    <Box borderStyle="round" borderColor={COLORS.accent} paddingX={1} marginTop={1}>
+    <Box borderStyle={boxBorder()} borderColor={COLORS.accent} paddingX={1} marginTop={1}>
       <Text color={COLORS.accent} bold>{"> "}</Text>
       <TextInput
         value={value}
@@ -196,7 +250,7 @@ export function Composer({
 export function CommandPalette({ query, commands }: { query: string; commands: string[] }): React.ReactElement {
   const matches = commands.filter((command) => command.startsWith(query)).slice(0, 8);
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.border} paddingX={1} marginBottom={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1} marginBottom={1}>
       <Text color={COLORS.dim}>comandi</Text>
       {matches.map((command) => <Text key={command} color={COLORS.text}>{command}</Text>)}
       {!matches.length ? <Text color={COLORS.dim}>nessuna corrispondenza</Text> : null}
@@ -226,6 +280,11 @@ const HELP_LINES = [
   ["/key", "chiave API"],
   ["/settings", "impostazioni interattive"],
   ["/status", "stato sessione e server"],
+  ["/stato", "controlla server e modelli"],
+  ["/note <testo>", "aggiungi nota locale"],
+  ["/promemoria <t> <data>", "aggiungi promemoria"],
+  ["/apri", "apre NOKK OS nel browser"],
+  ["/quit", "esci"],
   ["/history", "gestisci la cronologia"],
   ["/sessions", "sessioni salvate"],
   ["/resume <n>", "riapre una sessione"],
@@ -246,7 +305,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }): React.ReactElem
     if (key.escape || key.return || input === "q") onClose();
   });
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.border} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1}>
       <Text color={COLORS.accent} bold>{"Comandi NOKK"}</Text>
       {HELP_LINES.map(([command, description]) => (
         <Box key={command}>
@@ -301,7 +360,7 @@ export function HistoryPanel({
   });
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.border} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1}>
       <Text color={COLORS.accent} bold>{"Cronologia"}</Text>
       {chats.length ? chats.map((chat, at) => (
         <Box key={`${chat.title}-${at}`}>
@@ -362,7 +421,7 @@ export function SettingsPanel({
   });
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.border} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1}>
       <Text color={COLORS.accent} bold>{"Impostazioni"}</Text>
       {rows.map((row, at) => (
         <Box key={row.label}>
@@ -389,7 +448,7 @@ export function ConfirmPanel({
     if (input === "n" || key.escape) onResolve(false);
   });
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.yellow} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.yellow} paddingX={1}>
       <Text color={COLORS.yellow} bold>{title}</Text>
       <Text color={COLORS.text} wrap="wrap">{detail}</Text>
       <Text color={COLORS.dim}>{"y per confermare · n per annullare"}</Text>
@@ -413,7 +472,7 @@ export function PasswordPanel({
     if (key.escape) onCancel();
   });
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={COLORS.yellow} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.yellow} paddingX={1}>
       <Text color={COLORS.yellow} bold>{title}</Text>
       <Text color={COLORS.dim}>{detail}</Text>
       <Box>

@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -33,7 +34,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import updater
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 DEFAULT_TIMEOUT = 30
 JOB_TIMEOUT = 300
@@ -1967,6 +1968,10 @@ def build_parser():
         help="apre la TUI a pannelli (predefinita se Textual è installato)",
     )
     parser.add_argument(
+        "--ink", action="store_true",
+        help="apre l'interfaccia Ink (Node) in stile Claude Code",
+    )
+    parser.add_argument(
         "--cwd", metavar="CARTELLA",
         help="cartella di lavoro iniziale (predefinita: quella corrente)",
     )
@@ -2072,6 +2077,34 @@ def main(argv=None):
             show_banner=config.show_banner,
             cwd=cwd,
         )
+        interactive_terminal = bool(
+            sys.stdin.isatty() and sys.stdout.isatty()
+        )
+        ink_cli = Path(__file__).resolve().parent / "nokk-ink" / "dist" / "cli.js"
+        node_bin = shutil.which("node")
+        ink_available = ink_cli.is_file() and bool(node_bin)
+        if args.ink or (ink_available and not args.plain and not args.tui and not args.prompt and interactive_terminal):
+            if ink_available:
+                command = [node_bin, str(ink_cli)]
+                if args.url:
+                    command += ["--url", args.url]
+                if args.mode is not None:
+                    command += ["--mode", args.mode]
+                if args.agent is True:
+                    command += ["--agent"]
+                if args.agent is False:
+                    command += ["--no-agent"]
+                if args.cwd:
+                    command += ["--cwd", args.cwd]
+                if args.config:
+                    command += ["--config", args.config]
+                env = os.environ.copy()
+                env["NOKK_CLI_CONFIG"] = str(config_path)
+                try:
+                    return subprocess.run(command, env=env).returncode
+                except OSError:
+                    pass
+
         if args.prompt:
             prompt = " ".join(args.prompt).strip()
             if not args.no_check:

@@ -16,7 +16,8 @@ hosting, quindi non serve mantenere due copie del terminale.
 git clone https://github.com/MrFranz2010/nokk-cli.git
 cd nokk-cli
 python -m pip install -r requirements-tui.txt
-python nokk_cli.py
+cd nokk-ink && npm install && npm run build && cd ..
+python nokk_cli.py            # avvia l'interfaccia Ink se Node è disponibile
 ```
 
 La TUI apre la chat a sinistra e, a destra, la barra con:
@@ -158,12 +159,21 @@ node dist/cli.js --url http://127.0.0.1:8000
 Ha transcript con risposta in streaming, palette dei comandi, auto-approvazione
 locale predefinita, esecuzione dei blocchi `nokk-run`, password `sudo` nascosta,
 menzioni `@file`, sessioni, profili locale/hosting e i comandi `/help`,
-`/settings`, `/profile`, `/url`, `/key`, `/model`, `/mode`, `/agent`, `/cd`,
-`/run`, `/diff`, `/git`, `/jobs`, `/update`, `/cancel`, `/export`, `/copy`,
-`/retry`, `/history`, `/sessions`, `/delete`, `/resume` e `/rename`. Nessun
-limite locale di round, comandi o durata; `Ctrl+C` annulla il job o il comando
-locale in corso e un secondo `Ctrl+C` esce. I dettagli e gli altri tasti sono in
-`nokk-ink/README.md`.
+`/clear`, `/quit`, `/note`, `/promemoria`, `/apri`, `/stato` oltre a quelli già
+presenti. Nessun limite locale di round, comandi o durata; `Ctrl+C` annulla il
+job o il comando locale in corso e un secondo `Ctrl+C` esce.
+
+Schermata (descritta a parole): in alto una cornice con il titolo **NOKK** e lo
+stato della connessione (online/offline) e del modello in uso; al centro il
+transcript che scorre (messaggi con colori diversi per ruolo: tu, NOKK, shell,
+errore) con la risposta che arriva a pezzi; in basso la barra di stato (attività,
+tempo, auto-approvazione, modello) e il campo di input con il cursore, dove
+Invio invia e le frecce su/giù richiamano la cronologia dei messaggi. Se il
+terminale non supporta colori o grafica (variabile `NO_COLOR`, `TERM=dumb` o
+output non interattivo), la CLI ripiega automaticamente in modalità testo
+semplice, senza cornici né colori.
+
+I dettagli e gli altri tasti sono in `nokk-ink/README.md`.
 
 ## MCP
 
