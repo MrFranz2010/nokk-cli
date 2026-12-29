@@ -112,10 +112,12 @@ if (target) {
   }
 }
 
-process.on("SIGTERM", () => process.exit(0));
-process.on("SIGINT", () => process.exit(0));
-
 render(
   <App initialConfig={config} configFile={configFile} />,
-  { exitOnCtrlC: false },
+  {
+    exitOnCtrlC: false,
+    // Schermo alternativo: la UI si disegna su uno schermo separato e al
+    // termine il terminale ripristina lo scrollback precedente.
+    alternateScreen: true,
+  },
 );

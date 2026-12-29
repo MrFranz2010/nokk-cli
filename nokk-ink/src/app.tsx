@@ -161,7 +161,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   const initialised = useRef(false);
 
   const activeChat = chats[active] || chats[0];
-  const { columns } = useWindowSize();
+  const { columns, rows } = useWindowSize();
   const sidebarVisible = !sidebarHidden && columns >= 96;
 
   const client = useCallback(
@@ -1042,16 +1042,13 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   ) : null;
 
   return (
-    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1}>
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.border} paddingX={1} height={rows} width={columns} overflow="hidden">
       <Box justifyContent="space-between" marginBottom={1}>
         <Text color={COLORS.accent} bold>{"◆ NOKK"}</Text>
-        <Text color={online ? COLORS.green : online === false ? COLORS.red : COLORS.dim}>
-          {online ? "● online" : online === false ? "● offline" : "● connessione…"}
-        </Text>
       </Box>
       <Header config={config} connected={online} />
-      <Box flexDirection="row">
-        <Box flexDirection="column" paddingX={1} flexGrow={1}>
+      <Box flexDirection="row" flexGrow={1} overflow="hidden">
+        <Box flexDirection="column" paddingX={1} flexGrow={1} overflow="hidden">
           {config.showBanner && activeChat.messages.length === 0 ? <Banner /> : null}
           <Transcript messages={activeChat.view} />
           {partial ? (
@@ -1062,7 +1059,8 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
           ) : null}
         </Box>
         {sidebarVisible ? (
-          <Sidebar
+          <Box height="100%" overflow="hidden" flexShrink={0}>
+            <Sidebar
             online={online}
             busy={busy}
             autoApprove={config.autoApprove}
@@ -1098,6 +1096,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
             }}
             activity={activity}
           />
+          </Box>
         ) : null}
       </Box>
       {palette}

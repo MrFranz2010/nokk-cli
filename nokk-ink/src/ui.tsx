@@ -150,6 +150,11 @@ export function Header({
       <Text color={COLORS.dim} wrap="truncate">
         {`${config.profile} · ${shortPath(process.cwd(), 52)}`}
       </Text>
+      {connected === false ? (
+        <Text color={COLORS.yellow} wrap="wrap">
+          {"Server non raggiungibile o chiave API assente: usa /settings (URL e chiave), /url, /key oppure /stato."}
+        </Text>
+      ) : null}
     </Box>
   );
 }
@@ -570,7 +575,10 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
       <Text color={props.online ? COLORS.green : props.online === false ? COLORS.red : COLORS.dim}>
         {`● NOKK API  ${props.online ? "online" : props.online === false ? "offline" : "connessione…"}`}
       </Text>
-      <Text color={props.busy ? COLORS.yellow : COLORS.green}>{`● Agente  ${props.busy ? "al lavoro" : "pronto"}`}</Text>
+      {props.online === false ? (
+        <Text color={COLORS.yellow} wrap="wrap">{"suggerimento: /settings per URL e chiave, /stato per i modelli"}</Text>
+      ) : null}
+      <Text color={props.busy ? COLORS.yellow : COLORS.green}>{`● Agente locale  ${props.busy ? "al lavoro" : "pronto"}`}</Text>
       <Text color={COLORS.blue}>{`● Terminale  ${props.autoApprove ? "automatico" : "conferma"}`}</Text>
       <Text color={props.autoApprove ? COLORS.yellow : COLORS.green}>{`● Approvazioni  ${props.autoApprove ? "automatiche" : "manuali"}`}</Text>
       {props.provider ? <Text color={COLORS.dim}>{`  ${props.provider} · ${props.model || "—"}`}</Text> : null}
