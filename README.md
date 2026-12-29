@@ -158,10 +158,27 @@ node dist/cli.js --url http://127.0.0.1:8000
 
 Ha transcript con risposta in streaming, palette dei comandi, auto-approvazione
 locale predefinita, esecuzione dei blocchi `nokk-run`, password `sudo` nascosta,
-menzioni `@file`, sessioni, profili locale/hosting e i comandi `/help`,
-`/clear`, `/quit`, `/note`, `/promemoria`, `/apri`, `/stato` oltre a quelli già
-presenti. Nessun limite locale di round, comandi o durata; `Ctrl+C` annulla il
+menzioni `@file`, sessioni, profili locale/hosting e tutti i comandi slash della
+TUI Python (`/new`, `/cd`, `/run`, `/agent`, `/mode`, `/url`, `/key`, `/server`,
+`/status`, `/stato`, `/note`, `/promemoria`, `/apri`, `/config`, `/settings`,
+`/export`, `/copy`, `/retry`, `/model`, `/sessions`, `/delete`, `/resume`,
+`/rename`, `/diff`, `/git`, `/jobs`, `/update`, `/cancel`, `!comando`,
+`@file`). Nessun limite locale di round, comandi o durata; `Ctrl+C` annulla il
 job o il comando locale in corso e un secondo `Ctrl+C` esce.
+
+Tasti aggiuntivi: `F1` aiuto, `F2` impostazioni, `Ctrl+B` mostra/nasconde la
+barra laterale con stato agenti, sessioni, risorse (CPU, RAM, disco, token
+stimati, richieste, latenza), widget (profilo, modalità, agente, directory,
+branch Git) e attività recenti. `Ctrl+Q` esce, `Ctrl+N` nuova chat, `Ctrl+E`
+esporta, `Ctrl+Y` copia, `Ctrl+R` ripete, `Ctrl+L` pulisce, frecce su/giù
+cronologia input.
+
+Impostazioni (`/settings` o `F2`): profili Locale e Hosting con URL e chiave
+API separati, modalità, auto-approvazione, streaming, salvataggio sessioni,
+segnale acustico finale, pannello di benvenuto, cartella iniziale, timeout
+delle attività, round massimi dell'agente (0 = illimitato), prova connessione
+prima di salvare. Stesso file `~/.config/nokk/cli.json` (permessi 600) e
+variabili `NOKK_URL`/`NOKK_API_KEY` con precedenza.
 
 Schermata (descritta a parole): in alto una cornice con il titolo **NOKK** e lo
 stato della connessione (online/offline) e del modello in uso; al centro il

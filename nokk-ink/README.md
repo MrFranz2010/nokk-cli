@@ -35,18 +35,25 @@ Opzioni: `--url`, `--mode`, `--agent/--no-agent`, `--cwd`, `--key`,
   comandi o durata.
 - Password `sudo` richiesta in modo nascosto e passata via stdin.
 - Menzioni `@file` lette nel contesto della richiesta.
-- Sessioni compatibili con la TUI Python: `/history` apre l'elenco interattivo
-  (Invio riapre, `d` elimina con conferma), `/sessions`, `/resume`, `/delete`,
-  `/rename`, `/export`, `/retry`.
-- Profili `local`/`hosting`, `/url`, `/key`, `/model`, `/mode`, `/agent`,
-  `/settings`, `/status`, `/jobs`, `/diff`, `/git`, `/update`, `/cancel`.
+- Tutti i comandi slash della TUI Python: `/new`, `/cd`, `/run`, `/agent`,
+  `/mode`, `/model`, `/profile`, `/url`, `/key`, `/settings`, `/server`,
+  `/status`, `/stato`, `/note`, `/promemoria`, `/apri`, `/config`, `/history`,
+  `/sessions`, `/resume`, `/delete`, `/rename`, `/export`, `/copy`, `/retry`,
+  `/diff`, `/git`, `/jobs`, `/update`, `/cancel`, `/exit`, `/quit`, `/help`.
 - `!comando` e `/run <comando>` per la shell locale.
 - Comandi locali proposti dall'agente eseguiti sul PC, mai sul server.
+- Impostazioni complete: profili Locale/Hosting con URL e chiave, modalità,
+  auto-approvazione, streaming, salvataggio sessioni, campanello finale, banner,
+  cartella iniziale, timeout, round massimi, prova connessione.
+- Barra laterale (Ctrl+B) con stato agenti, sessioni, risorse (CPU, RAM, disco,
+  token stimati, richieste, latenza), widget (profilo, modalità, agente,
+  directory, branch Git) e attività recenti; si nasconde su terminali stretti.
 
 Tasti: `Ctrl+C` interrompe il job o il comando locale in corso; premuto di
-nuovo esce. `Ctrl+L` pulisce il transcript, `Ctrl+E` esporta, `Ctrl+Y` copia
-l'ultima risposta, `Ctrl+N` nuova chat, `Ctrl+R` ripete, `Ctrl+X` annulla e
-`Ctrl+Q` esce.
+nuovo esce. `Ctrl+Q` esce, `Ctrl+N` nuova chat, `Ctrl+B` mostra/nasconde la
+barra laterale, `Ctrl+E` esporta, `Ctrl+Y` copia, `Ctrl+R` ripete, `Ctrl+L`
+pulisce, `Ctrl+X` annulla, `F1` aiuto, `F2` impostazioni, frecce su/giù
+cronologia input.
 
 ## Test
 

@@ -176,7 +176,7 @@ export function StatusBar({
   model: string;
 }): React.ReactElement {
   return (
-    <Box justifyContent="space-between" paddingX={1} marginTop={1}>
+    <Box justifyContent="space-between" paddingX={1}>
       <Box>
         {busy ? <Text color={COLORS.yellow}><Spinner type="dots" /> </Text> : <Text color={COLORS.green}>{"● "}</Text>}
         <Text color={COLORS.dim}>{status}</Text>
@@ -234,7 +234,7 @@ export function Composer({
   });
 
   return (
-    <Box borderStyle={boxBorder()} borderColor={COLORS.accent} paddingX={1} marginTop={1}>
+    <Box borderStyle={boxBorder()} borderColor={COLORS.accent} paddingX={1}>
       <Text color={COLORS.accent} bold>{"> "}</Text>
       <TextInput
         value={value}
@@ -387,17 +387,36 @@ export function SettingsPanel({
   onChange,
   onProfile,
   onClose,
+  onEditUrl,
+  onEditKey,
+  onEditCwd,
+  onTest,
+  testStatus,
 }: {
   config: NokkConfig;
   onChange: (patch: Partial<NokkConfig>) => void;
-  onProfile: (profile: "local" | "hosting") => void;
+  onProfile: () => void;
   onClose: () => void;
+  onEditUrl: () => void;
+  onEditKey: () => void;
+  onEditCwd: () => void;
+  onTest: () => void;
+  testStatus?: string;
 }): React.ReactElement {
   const [index, setIndex] = useState(0);
+  const MODES = ["", "codice", "studio", "analista"];
+  const ROUND_VALUES = [0, 3, 6, 10, 20];
+  const TIMEOUT_VALUES = [60, 300, 900, 3600];
   const rows: Array<{ label: string; value: string; act: () => void }> = [
-    { label: "Profilo", value: config.profile, act: () => onProfile(config.profile === "local" ? "hosting" : "local") },
-    { label: "Auto-approvazione", value: config.autoApprove ? "on" : "off", act: () => onChange({ autoApprove: !config.autoApprove }) },
+    { label: "Profilo", value: config.profile, act: onProfile },
+    { label: "URL server", value: config.baseUrl, act: onEditUrl },
+    { label: "Chiave API", value: config.apiKey ? "••••" : "assente", act: onEditKey },
+    { label: "Modalità", value: config.mode || "predefinita", act: () => {
+      const at = MODES.indexOf(config.mode || "");
+      onChange({ mode: (MODES[(at + 1) % MODES.length] || null) as NokkConfig["mode"] });
+    } },
     { label: "Agente locale", value: config.agent ? "on" : "off", act: () => onChange({ agent: !config.agent }) },
+    { label: "Auto-approvazione", value: config.autoApprove ? "on" : "off", act: () => onChange({ autoApprove: !config.autoApprove }) },
     { label: "Streaming", value: config.stream ? "on" : "off", act: () => onChange({ stream: !config.stream }) },
     { label: "Salva sessioni", value: config.saveSessions ? "on" : "off", act: () => onChange({ saveSessions: !config.saveSessions }) },
     { label: "Campanello finale", value: config.bellOnFinish ? "on" : "off", act: () => onChange({ bellOnFinish: !config.bellOnFinish }) },
@@ -410,6 +429,8 @@ export function SettingsPanel({
       const at = TIMEOUT_VALUES.indexOf(config.jobTimeout);
       onChange({ jobTimeout: TIMEOUT_VALUES[(at + 1) % TIMEOUT_VALUES.length] });
     } },
+    { label: "Cartella iniziale", value: config.initialCwd || "—", act: onEditCwd },
+    { label: "Prova connessione", value: testStatus || "↩", act: onTest },
     { label: "Chiudi", value: "↩", act: onClose },
   ];
 
@@ -426,7 +447,7 @@ export function SettingsPanel({
       {rows.map((row, at) => (
         <Box key={row.label}>
           <Box width={24}><Text color={at === index ? COLORS.accent : COLORS.text}>{`${at === index ? "› " : "  "}${row.label}`}</Text></Box>
-          <Text color={COLORS.dim}>{row.value}</Text>
+          <Text color={COLORS.dim} wrap="truncate">{row.value}</Text>
         </Box>
       ))}
       <Text color={COLORS.dim}>{"↑↓ scegli · Invio modifica · Esc chiude"}</Text>
@@ -489,4 +510,136 @@ export function shortPath(value: string, limit: number): string {
   let text = home && value.startsWith(home) ? `~${value.slice(home.length)}` : value;
   if (text.length > limit) text = `…${text.slice(-(limit - 1))}`;
   return text;
+}
+
+function meter(percent: number | null, width = 8): string {
+  if (percent === null) return "░".repeat(width);
+  const filled = Math.max(0, Math.min(width, Math.round((percent / 100) * width)));
+  return "█".repeat(filled) + "░".repeat(width - filled);
+}
+
+export interface SidebarProps {
+  online: boolean | null;
+  busy: boolean;
+  autoApprove: boolean;
+  provider: string;
+  model: string;
+  chats: Array<{ title: string; count: number; active: boolean }>;
+  resources: {
+    cpu: number | null;
+    memory: number | null;
+    memoryUsedMb: number | null;
+    disk: number | null;
+    diskFreeGb: number | null;
+    processMb: number | null;
+    contextTokens: number;
+    requests: number;
+    lastLatency: number | null;
+    uptime: number;
+    branch: string | null;
+  };
+  widgets: {
+    profile: string;
+    title: string;
+    turns: number;
+    apiKey: boolean;
+    mode: string | null;
+    model: string;
+    agent: boolean;
+    cwd: string;
+  };
+  activity: string[];
+}
+
+export function Sidebar(props: SidebarProps): React.ReactElement {
+  const { resources } = props;
+  const minutes = Math.floor(resources.uptime / 60);
+  const seconds = Math.floor(resources.uptime % 60);
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const memoryAmount =
+    resources.memoryUsedMb === null
+      ? ""
+      : resources.memoryUsedMb >= 1024
+        ? `${(resources.memoryUsedMb / 1024).toFixed(1)}G`
+        : `${resources.memoryUsedMb.toFixed(0)}M`;
+
+  return (
+    <Box flexDirection="column" width={36} paddingLeft={1} borderStyle={boxBorder()} borderColor={COLORS.border}>
+      <Text color={COLORS.accent} bold>{"AGENTI"}</Text>
+      <Text color={props.online ? COLORS.green : props.online === false ? COLORS.red : COLORS.dim}>
+        {`● NOKK API  ${props.online ? "online" : props.online === false ? "offline" : "connessione…"}`}
+      </Text>
+      <Text color={props.busy ? COLORS.yellow : COLORS.green}>{`● Agente  ${props.busy ? "al lavoro" : "pronto"}`}</Text>
+      <Text color={COLORS.blue}>{`● Terminale  ${props.autoApprove ? "automatico" : "conferma"}`}</Text>
+      <Text color={props.autoApprove ? COLORS.yellow : COLORS.green}>{`● Approvazioni  ${props.autoApprove ? "automatiche" : "manuali"}`}</Text>
+      {props.provider ? <Text color={COLORS.dim}>{`  ${props.provider} · ${props.model || "—"}`}</Text> : null}
+
+      <Text color={COLORS.accent} bold>{"CHAT"}</Text>
+      {props.chats.slice(0, 8).map((chat, index) => (
+        <Box key={`${chat.title}-${index}`}>
+          <Text color={chat.active ? COLORS.green : COLORS.dim}>{chat.active ? "● " : "  "}</Text>
+          <Text color={index === props.chats.findIndex((c) => c.active) ? COLORS.text : COLORS.dim} wrap="truncate">
+            {`${index + 1}. ${chat.title}`}
+          </Text>
+          <Text color={COLORS.dim}>{`  ${chat.count}`}</Text>
+        </Box>
+      ))}
+      {!props.chats.length ? <Text color={COLORS.dim}>{"nessuna chat"}</Text> : null}
+
+      <Text color={COLORS.accent} bold>{"RISORSE"}</Text>
+      <Text color={COLORS.text}>{`CPU   ${meter(resources.cpu, 8)}  ${resources.cpu === null ? "n/d" : `${resources.cpu.toFixed(0)}%`}`}</Text>
+      <Text color={COLORS.text}>{`RAM   ${meter(resources.memory, 8)}  ${resources.memory === null ? "n/d" : `${resources.memory.toFixed(0)}% · ${memoryAmount}`}`}</Text>
+      <Text color={COLORS.text}>{`Disco ${meter(resources.disk, 8)}  ${resources.disk === null ? "n/d" : `${resources.disk.toFixed(0)}% · ${resources.diskFreeGb?.toFixed(1) ?? "?"}G`}`}</Text>
+      <Text color={COLORS.dim}>{`Ctx   ${resources.contextTokens >= 1000 ? `${(resources.contextTokens / 1000).toFixed(1)}k` : resources.contextTokens} token`}</Text>
+      <Text color={COLORS.dim}>{`Req   ${resources.requests} · ${resources.lastLatency ? `${(resources.lastLatency * 1000).toFixed(0)}ms` : "—"}`}</Text>
+      <Text color={COLORS.dim}>{`Proc  ${(resources.processMb ?? 0).toFixed(0)}M · ${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`}</Text>
+
+      <Text color={COLORS.accent} bold>{"SESSIONE"}</Text>
+      <Text color={COLORS.dim}>{`Profilo  ${props.widgets.profile}`}</Text>
+      <Text color={COLORS.dim}>{`Chat     ${props.widgets.title} · ${props.chats.find((c) => c.active)?.count ?? 0} msg`}</Text>
+      <Text color={COLORS.dim}>{`Turni    ${props.widgets.turns}`}</Text>
+      <Text color={COLORS.dim}>{`API key  ${props.widgets.apiKey ? "configurata" : "assente"}`}</Text>
+      <Text color={COLORS.dim}>{`Mode     ${props.widgets.mode || "predefinita"}`}</Text>
+      <Text color={COLORS.dim}>{`Modello  ${props.widgets.model}`}</Text>
+      <Text color={COLORS.dim}>{`Agente   ${props.widgets.agent ? "on" : "off"}`}</Text>
+      <Text color={COLORS.dim} wrap="truncate">{`CWD      ${props.widgets.cwd}`}</Text>
+      <Text color={COLORS.dim}>{`Git      ${props.resources.branch || "—"}`}</Text>
+
+      <Text color={COLORS.accent} bold>{"ATTIVITÀ"}</Text>
+      {props.activity.slice(-6).map((line, index) => (
+        <Text key={index} color={COLORS.dim} wrap="truncate">{line}</Text>
+      ))}
+      {!props.activity.length ? <Text color={COLORS.dim}>{"sessione avviata"}</Text> : null}
+    </Box>
+  );
+}
+
+export function TextPromptPanel({
+  title,
+  initial,
+  secret,
+  onSubmit,
+  onCancel,
+}: {
+  title: string;
+  initial: string;
+  secret: boolean;
+  onSubmit: (value: string) => void;
+  onCancel: () => void;
+}): React.ReactElement {
+  const [value, setValue] = useState(initial);
+  useInput((_, key) => {
+    if (key.escape) onCancel();
+  });
+  return (
+    <Box flexDirection="column" borderStyle={boxBorder()} borderColor={COLORS.yellow} paddingX={1}>
+      <Text color={COLORS.yellow} bold>{title}</Text>
+      <Box>
+        <Text color={COLORS.accent}>{"> "}</Text>
+        <TextInput value={value} onChange={setValue} onSubmit={onSubmit} mask={secret ? "*" : undefined} focus />
+      </Box>
+      <Text color={COLORS.dim}>{"Invio conferma · Esc annulla"}</Text>
+    </Box>
+  );
 }

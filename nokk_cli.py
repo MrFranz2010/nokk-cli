@@ -34,7 +34,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import updater
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 DEFAULT_TIMEOUT = 30
 JOB_TIMEOUT = 300

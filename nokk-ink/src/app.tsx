@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import fs from "node:fs";
 import path from "node:path";
-import { Box, Text, useApp, useInput } from "ink";
+import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { NokkClient, NokkError, type Job, type ToolEvent } from "./client.js";
 import {
   DEFAULT_BASE_URL,
@@ -17,7 +17,9 @@ import {
   collectFileContext,
   copyText,
   extractRunCommands,
+  gitBranch,
   needsSudo,
+  resourceSnapshot,
   runCapture,
   runLocal,
   type LocalResult,
@@ -46,6 +48,8 @@ import {
   SettingsPanel,
   StatusBar,
   HistoryPanel,
+  Sidebar,
+  TextPromptPanel,
   Transcript,
   shortPath,
   boxBorder,
@@ -142,6 +146,14 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   const [modelLabel, setModelLabel] = useState("");
   const [overlay, setOverlay] = useState<"help" | "settings" | "history" | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [activity, setActivity] = useState<string[]>(["sessione avviata"]);
+  const [prompt, setPrompt] = useState<{ title: string; initial: string; secret: boolean; resolve: (value: string | null) => void } | null>(null);
+  const [appStartedAt] = useState(() => Date.now());
+  const [testStatus, setTestStatus] = useState("");
+  const [requests, setRequests] = useState(0);
+  const [lastLatency, setLastLatency] = useState<number | null>(null);
+  const [branch, setBranch] = useState<string | null>(() => gitBranch(process.cwd()));
   const [modelOverride, setModelOverride] = useState<ModelOverride | null>(null);
   const cancelRef = useRef(false);
   const currentJobRef = useRef<string | null>(null);
@@ -149,6 +161,8 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   const initialised = useRef(false);
 
   const activeChat = chats[active] || chats[0];
+  const { columns } = useWindowSize();
+  const sidebarVisible = !sidebarHidden && columns >= 96;
 
   const client = useCallback(
     () => new NokkClient(configRef.current.baseUrl, configRef.current.apiKey),
@@ -231,6 +245,10 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
     new Promise((resolve) => setDialog({ kind: "password", title, detail, resolve }))
   ), []);
 
+  const askText = useCallback((title: string, initial = "", secret = false): Promise<string | null> => (
+    new Promise((resolve) => setPrompt({ title, initial, secret, resolve }))
+  ), []);
+
   const setBusyState = useCallback((value: boolean) => {
     busyRef.current = value;
     setBusy(value);
@@ -271,6 +289,10 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
     addView({ role: "system", content });
   }, [addView]);
 
+  const addActivity = useCallback((content: string) => {
+    setActivity((previous) => [...previous, content].slice(-40));
+  }, []);
+
   const removeChats = useCallback((targets: number[], label: string) => {
     const oldActive = activeRef.current;
     const remaining = chatsRef.current.filter((_, index) => !targets.includes(index));
@@ -302,6 +324,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   }, [addView, appendSystem, checkHealth, updateConfig]);
 
   const finishRun = useCallback(() => {
+    cancelRef.current = false;
     activeLocalRef.current = null;
     setBusyState(false);
     setPartial("");
@@ -328,6 +351,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
       const result = await runLocal(trimmed, process.cwd(), password || undefined, controller.signal);
       activeLocalRef.current = null;
       addTool(trimmed, result);
+      addActivity(`shell exit ${result.exitCode} · ${trimmed}`);
       appendExchange("user", formatResult(result), true);
       if (result.cancelled) appendSystem("Comando locale annullato.");
     } catch (error) {
@@ -394,6 +418,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
     try {
       while (true) {
         const chat = chatsRef.current[activeRef.current];
+        const jobStart = Date.now();
         const messages = chat.messages.map((message) => ({ role: message.role, content: message.content }));
         const options = {
           mode: configRef.current.mode,
@@ -403,9 +428,11 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
           provider: modelOverride?.provider,
           model: modelOverride?.model,
         };
+        setRequests((r) => r + 1);
         const jobId = await client().startChat(messages, options);
         currentJobRef.current = jobId;
         const job = await pollJob(jobId);
+        setLastLatency((Date.now() - jobStart) / 1000);
         currentJobRef.current = null;
         setPartial("");
 
@@ -447,6 +474,7 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
           const result = await runLocal(command, process.cwd(), password, controller.signal);
           activeLocalRef.current = null;
           addTool(command, result);
+          addActivity(`shell exit ${result.exitCode} · ${command}`);
           appendExchange("user", formatResult(result), true);
           if (result.cancelled || cancelRef.current) {
             appendSystem("Comando locale annullato.");
@@ -857,7 +885,27 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
       case "/jobs": {
         try {
           const data = await client().jobs();
-          appendSystem(JSON.stringify(data, null, 2));
+          const jobs = Array.isArray(data) ? data : Array.isArray((data as any)?.jobs) ? (data as any).jobs : [];
+          const labels: Record<string, string> = {
+            running: "in corso", retrying: "nuovo tentativo", awaiting_approval: "in attesa",
+            complete: "completata", failed: "fallita", cancelled: "annullata",
+          };
+          const lines = ["Attività recenti"];
+          jobs.slice(0, 20).forEach((job: any, index: number) => {
+            if (!job || typeof job !== "object") return;
+            const status = labels[String(job.status || "?")] || String(job.status || "?");
+            const provider = job.provider || "—";
+            const model = job.model;
+            const target = model ? `${provider}/${model}` : String(provider);
+            const duration = typeof job.duration_seconds === "number" ? `${job.duration_seconds.toFixed(1)}s` : "—";
+            const attempts = job.attempts ? ` · tentativi ${job.attempts}` : "";
+            let line = `${index + 1}. ${status} · ${target} · ${duration}${attempts}`;
+            const error = job.last_error || job.error;
+            if (error) line += `\n   ultimo errore: ${String(error).slice(0, 240)}`;
+            lines.push(line);
+          });
+          if (lines.length === 1) lines.push("Nessuna attività registrata.");
+          appendSystem(lines.join("\n"));
         } catch (error) {
           addView({ role: "error", content: error instanceof Error ? error.message : String(error) });
         }
@@ -910,6 +958,10 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
   useInput((value, key) => {
     if (key.ctrl && value === "c") {
       if (busyRef.current) {
+        if (cancelRef.current) {
+          exit();
+          return;
+        }
         cancelRef.current = true;
         activeLocalRef.current?.abort();
         if (currentJobRef.current) void client().cancel(currentJobRef.current).catch(() => undefined);
@@ -917,6 +969,15 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
       } else {
         exit();
       }
+    }
+    if ((key as any).f1) {
+      setOverlay("help");
+    }
+    if ((key as any).f2) {
+      if (!busyRef.current) setOverlay("settings");
+    }
+    if (key.ctrl && value === "b") {
+      setSidebarHidden((v) => !v);
     }
     if (key.ctrl && value === "q") exit();
     if (key.ctrl && value === "l") {
@@ -974,6 +1035,8 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
     );
   }, [dialog]);
 
+  const resources = resourceSnapshot(process.cwd());
+  const contextTokens = activeChat.messages.reduce((sum, m) => sum + (typeof m.content === "string" ? m.content.length : 0), 0) / 4;
   const palette = input.startsWith("/") && !input.includes(" ") ? (
     <CommandPalette query={input} commands={COMMAND_NAMES} />
   ) : null;
@@ -987,14 +1050,54 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         </Text>
       </Box>
       <Header config={config} connected={online} />
-      <Box flexDirection="column" paddingX={1}>
-        {config.showBanner && activeChat.messages.length === 0 ? <Banner /> : null}
-        <Transcript messages={activeChat.view} />
-        {partial ? (
-          <Box marginBottom={1} flexDirection="column">
-            <Text color={COLORS.purple} bold>{"✦ NOKK"}</Text>
-            <Box paddingLeft={2}><Text wrap="wrap">{partial}</Text></Box>
-          </Box>
+      <Box flexDirection="row">
+        <Box flexDirection="column" paddingX={1} flexGrow={1}>
+          {config.showBanner && activeChat.messages.length === 0 ? <Banner /> : null}
+          <Transcript messages={activeChat.view} />
+          {partial ? (
+            <Box marginBottom={1} flexDirection="column">
+              <Text color={COLORS.purple} bold>{"✦ NOKK"}</Text>
+              <Box paddingLeft={2}><Text wrap="wrap">{partial}</Text></Box>
+            </Box>
+          ) : null}
+        </Box>
+        {sidebarVisible ? (
+          <Sidebar
+            online={online}
+            busy={busy}
+            autoApprove={config.autoApprove}
+            provider={online ? (modelLabel.split("/")[0] || "") : ""}
+            model={modelLabel.split("/").slice(1).join("/")}
+            chats={chats.map((item, index) => ({
+              title: item.title,
+              count: item.messages.filter((m) => !m.hidden).length,
+              active: index === active,
+            }))}
+            resources={{
+              cpu: resources.cpu,
+              memory: resources.memory,
+              memoryUsedMb: resources.memoryUsedMb,
+              disk: resources.disk,
+              diskFreeGb: resources.diskFreeGb,
+              processMb: resources.processMb,
+              contextTokens,
+              requests,
+              lastLatency,
+              uptime: (Date.now() - appStartedAt) / 1000,
+              branch,
+            }}
+            widgets={{
+              profile: config.profile,
+              title: activeChat.title,
+              turns: activeChat.messages.filter((m) => m.role === "user" && !m.hidden).length,
+              apiKey: Boolean(config.apiKey),
+              mode: config.mode,
+              model: modelOverride ? `${modelOverride.provider}/${modelOverride.model}` : (modelLabel || "server"),
+              agent: config.agent,
+              cwd: process.cwd(),
+            }}
+            activity={activity}
+          />
         ) : null}
       </Box>
       {palette}
@@ -1003,8 +1106,64 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         <SettingsPanel
           config={config}
           onChange={updateConfig}
-          onProfile={switchProfile}
+          onProfile={() => switchProfile(configRef.current.profile === "local" ? "hosting" : "local")}
           onClose={() => setOverlay(null)}
+          onEditUrl={async () => {
+            const value = await askText("URL server", configRef.current.baseUrl);
+            if (value === null) return;
+            try {
+              const url = new URL(value.startsWith("http") ? value : `http://${value}`);
+              const baseUrl = url.toString().replace(/\/+$/, "").replace(/\/api(?:\/v1)?$/i, "");
+              const patch: Partial<NokkConfig> = { baseUrl };
+              if (configRef.current.profile === "local") patch.localUrl = baseUrl;
+              else patch.hostingUrl = baseUrl;
+              updateConfig(patch);
+              void checkHealth();
+              appendSystem(`Server: ${baseUrl}`);
+            } catch {
+              addView({ role: "error", content: "URL non valido." });
+            }
+          }}
+          onEditKey={async () => {
+            const value = await askText("Chiave API", "", true);
+            if (value === null) return;
+            const patch: Partial<NokkConfig> = { apiKey: value };
+            if (configRef.current.profile === "local") patch.localApiKey = value;
+            else patch.hostingApiKey = value;
+            updateConfig(patch);
+            void checkHealth();
+            appendSystem(value ? "Chiave aggiornata." : "Chiave rimossa.");
+          }}
+          onEditCwd={async () => {
+            const value = await askText("Cartella iniziale", configRef.current.initialCwd);
+            if (value === null) return;
+            const target = value.trim();
+            if (!target) {
+              updateConfig({ initialCwd: "" });
+              appendSystem("Cartella iniziale azzerata.");
+              return;
+            }
+            try {
+              process.chdir(target.replace(/^~(?=$|\/)/, process.env.HOME || "~"));
+              updateConfig({ initialCwd: process.cwd() });
+              setBranch(gitBranch(process.cwd()));
+              appendSystem(`Directory: ${process.cwd()}`);
+            } catch (error) {
+              addView({ role: "error", content: `Directory non valida: ${error instanceof Error ? error.message : String(error)}` });
+            }
+          }}
+          onTest={async () => {
+            setTestStatus("connessione…");
+            try {
+              const data = await client().health();
+              setOnline(true);
+              setTestStatus(`OK · ${String(data.provider || "NOKK")}`);
+            } catch (error) {
+              setOnline(false);
+              setTestStatus(`errore: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }}
+          testStatus={testStatus}
         />
       ) : null}
       {overlay === "history" ? (
@@ -1027,6 +1186,23 @@ export function App({ initialConfig, configFile = configPath() }: { initialConfi
         />
       ) : null}
       {dialogNode}
+      {prompt ? (
+        <TextPromptPanel
+          title={prompt.title}
+          initial={prompt.initial}
+          secret={prompt.secret}
+          onSubmit={(value) => {
+            const resolve = prompt.resolve;
+            setPrompt(null);
+            resolve(value);
+          }}
+          onCancel={() => {
+            const resolve = prompt.resolve;
+            setPrompt(null);
+            resolve(null);
+          }}
+        />
+      ) : null}
       <StatusBar
         busy={busy}
         status={status}

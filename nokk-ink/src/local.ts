@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -204,4 +204,56 @@ export async function copyText(text: string): Promise<boolean> {
     if (ok) return true;
   }
   return false;
+}
+
+export interface ResourceSnapshot {
+  cpu: number | null;
+  memory: number | null;
+  memoryUsedMb: number | null;
+  disk: number | null;
+  diskFreeGb: number | null;
+  processMb: number | null;
+}
+
+export function resourceSnapshot(cwd: string): ResourceSnapshot {
+  let cpu: number | null = null;
+  try {
+    const load = os.loadavg()[0];
+    const cpus = os.cpus().length || 1;
+    cpu = Math.min(100, (load / cpus) * 100);
+  } catch {
+    cpu = null;
+  }
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const memory = totalMem ? ((totalMem - freeMem) / totalMem) * 100 : null;
+  const memoryUsedMb = (totalMem - freeMem) / 1024 / 1024;
+  let disk: number | null = null;
+  let diskFreeGb: number | null = null;
+  try {
+    const st = fs.statfsSync(cwd);
+    const total = st.blocks * st.bsize;
+    const free = st.bfree * st.bsize;
+    disk = total ? ((total - free) / total) * 100 : null;
+    diskFreeGb = free / 1024 ** 3;
+  } catch {
+    disk = null;
+    diskFreeGb = null;
+  }
+  const processMb = process.memoryUsage().rss / 1024 / 1024;
+  return { cpu, memory, memoryUsedMb, disk, diskFreeGb, processMb };
+}
+
+export function gitBranch(cwd: string): string | null {
+  try {
+    const result = execFileSync(
+      "git",
+      ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"],
+      { encoding: "utf8", timeout: 1500, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const branch = String(result).trim();
+    return branch ? branch : null;
+  } catch {
+    return null;
+  }
 }
